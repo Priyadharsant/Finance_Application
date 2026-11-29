@@ -32,7 +32,7 @@ const isRemote =
 export const pool = new Pool(
   connectionString
     ? {
-        connectionString,
+        connectionString: connectionString.replace(/([?&])sslmode=require\b/i, '$1sslmode=no-verify'),
         ssl: isRemote ? { rejectUnauthorized: false } : undefined,
         max: 20,
         idleTimeoutMillis: 30000,
