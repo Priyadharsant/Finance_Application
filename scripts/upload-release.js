@@ -79,6 +79,13 @@ function uploadFileStream(uploadUrl, filePath, contentType, token) {
 
     let uploadedBytes = 0;
     let lastPercent = -1;
+    const startTime = Date.now();
+    const formatEta = (sec) => {
+      if (!Number.isFinite(sec) || sec <= 0) return "0s";
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return m > 0 ? `${m}m ${s}s` : `${s}s`;
+    };
     const stream = fs.createReadStream(filePath, {
       highWaterMark: 1024 * 1024,
     });
@@ -88,8 +95,11 @@ function uploadFileStream(uploadUrl, filePath, contentType, token) {
       const pct = Math.round((uploadedBytes / totalBytes) * 100);
       if (pct !== lastPercent && pct % 1 === 0) {
         lastPercent = pct;
+        const elapsedSec = (Date.now() - startTime) / 1000;
+        const speedBps = elapsedSec > 0 ? uploadedBytes / elapsedSec : 0;
+        const etaSec = speedBps > 0 ? Math.max(0, Math.round((totalBytes - uploadedBytes) / speedBps)) : 0;
         process.stdout.write(
-          `  ⏳ ${pct}% (${(uploadedBytes / (1024 * 1024)).toFixed(1)} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB)\r`,
+          `  ⏳ ${pct}% (${(uploadedBytes / (1024 * 1024)).toFixed(1)} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB) · ETA ${formatEta(etaSec)}   \r`,
         );
       }
     });

@@ -561,6 +561,19 @@ export async function getAutoFinanceOverview() {
     SELECT
       (SELECT COUNT(*) FROM autofinance_loans) as total_loans,
       (SELECT COALESCE(SUM(loan_amount), 0) FROM autofinance_loans) as total_disbursed,
+      (SELECT COALESCE(SUM(
+        COALESCE((fees_details->>'documentFee')::numeric, 0) +
+        COALESCE((fees_details->>'hirePurchase')::numeric, 0) +
+        COALESCE((fees_details->>'taxAmount')::numeric, 0) +
+        COALESCE((fees_details->>'insurance')::numeric, 0) +
+        COALESCE((fees_details->>'insuranceFine')::numeric, 0) +
+        COALESCE((fees_details->>'greenTax')::numeric, 0) +
+        COALESCE((fees_details->>'fine')::numeric, 0) +
+        COALESCE((fees_details->>'nationalTax')::numeric, 0) +
+        COALESCE((fees_details->>'permit')::numeric, 0) +
+        COALESCE((fees_details->>'brokerageCustomer')::numeric, 0) +
+        COALESCE((fees_details->>'incomeDue')::numeric, 0)
+      ), 0) FROM autofinance_loans WHERE status <> 'CANCELLED') as total_fees_deducted,
       (SELECT COUNT(*) FROM autofinance_customers) as total_customers,
       (SELECT COALESCE(SUM(amount_paid + COALESCE(fine_amount, 0)), 0) FROM autofinance_payments) as total_collected,
       (SELECT COALESCE(SUM(fine_amount), 0) FROM autofinance_payments) as total_fine_collected,
@@ -644,7 +657,9 @@ export async function getAutoFinanceOverview() {
     console.error("Error fetching auto capital/expenses:", err);
   }
 
-  const autoKaiIruppu = (autoCapital + totalCollected) - (totalDisbursed + autoExpenses);
+  const totalFeesDeducted = parseFloat(row.total_fees_deducted || 0);
+  const netDisbursed = Math.max(0, totalDisbursed - totalFeesDeducted);
+  const autoKaiIruppu = (autoCapital + totalCollected) - (netDisbursed + autoExpenses);
 
   return {
     ...row,

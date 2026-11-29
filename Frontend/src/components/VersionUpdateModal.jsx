@@ -190,7 +190,18 @@ export default function VersionUpdateModal({ isOpen, onClose, isMandatory: propM
                   {!readyToInstall && (
                     <div className="appUpdateDownloadDetails" aria-live="polite">
                       <span><strong>{formatSize(downloadProgress.transferred)}</strong> of <strong>{updateSize > 0 ? formatSize(updateSize) : "Size unavailable"}</strong></span>
-                      <span><strong>{downloadProgress.speed || "0 MB/s"}</strong></span>
+                      <span>
+                        <strong>{downloadProgress.speed || "0 MB/s"}</strong>
+                        {(() => {
+                          const bps = Number(downloadProgress.bytesPerSecond || 0);
+                          const rem = Math.max(0, Number(updateSize || 0) - Number(downloadProgress.transferred || 0));
+                          if (bps <= 0 || rem <= 0) return "";
+                          const sec = Math.round(rem / bps);
+                          const m = Math.floor(sec / 60);
+                          const s = sec % 60;
+                          return ` · ETA ${m > 0 ? `${m}m ${s}s` : `${s}s`}`;
+                        })()}
+                      </span>
                     </div>
                   )}
                 </>
