@@ -90,11 +90,11 @@ export default function DailyDashboard({
           source="partner_capital_transactions."
         />
         <Metric
-          title="Kai Iruppu (Cash in Hand)"
+          title="Kai Iruppu (Cash in Hand · incl. Fines)"
           value={position.kai_iruppu !== undefined ? position.kai_iruppu : position.in_hand}
           tone="green"
-          explanation="Actual liquid cash available right now across the business."
-          formula="Total cash inflows (Capital + Collections) minus outflows (Disbursements + Expenses)."
+          explanation="Actual liquid cash available right now across the business (incl. fines)."
+          formula="Total cash inflows (Capital + Collections + Fines) minus outflows (Disbursements + Expenses)."
           period="Current available cash position."
           source="global_cash_ledger and cash accounts."
         />

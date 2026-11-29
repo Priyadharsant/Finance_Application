@@ -217,27 +217,28 @@ export async function getCapitalBreakdown(client) {
       WHERE status <> 'CANCELLED';
     `);
     const dfCollRes = await client.query(`
-      SELECT COALESCE(SUM(amount), 0) AS collected
+      SELECT
+        COALESCE(SUM(amount), 0) AS collected,
+        COALESCE(SUM(COALESCE(fine_amount, 0)), 0) AS fine_collected
       FROM daily_finance_payments
       WHERE status <> 'VOID';
     `);
 
     const autoRes = await client.query(`
       SELECT
-        COALESCE(SUM(loan_amount), 0) AS disbursed,
-        COALESCE(SUM(
-          COALESCE(total_payable, loan_amount + (loan_amount * (interest_rate / 100.0) * tenure_months))
-        ), 0) AS contractual_gross,
-        COALESCE(SUM(
-          COALESCE(total_payable - loan_amount, (loan_amount * (interest_rate / 100.0) * tenure_months))
-        ), 0) AS contractual_interest,
-        COUNT(*) AS customers
-      FROM autofinance_loans
-      WHERE status <> 'CANCELLED';
+        (SELECT COALESCE(SUM(loan_amount), 0) FROM autofinance_loans WHERE status <> 'CANCELLED') AS disbursed,
+        (SELECT COALESCE(SUM(s.total_emi), 0) FROM autofinance_emi_schedules s JOIN autofinance_loans l ON s.loan_id = l.id WHERE l.status <> 'CANCELLED') AS contractual_gross,
+        (SELECT COALESCE(SUM(s.interest_component), 0) FROM autofinance_emi_schedules s JOIN autofinance_loans l ON s.loan_id = l.id WHERE l.status <> 'CANCELLED') AS contractual_interest,
+        (SELECT COALESCE(SUM(s.total_emi), 0) FROM autofinance_emi_schedules s JOIN autofinance_loans l ON s.loan_id = l.id WHERE l.status = 'ACTIVE') AS active_gross,
+        (SELECT COUNT(*) FROM autofinance_loans WHERE status <> 'CANCELLED') AS customers;
     `);
     const autoCollRes = await client.query(`
-      SELECT COALESCE(SUM(amount_paid), 0) AS collected
-      FROM autofinance_payments;
+      SELECT
+        COALESCE(SUM(amount_paid), 0) AS collected,
+        COALESCE(SUM(COALESCE(fine_amount, 0)), 0) AS fine_collected,
+        COALESCE(SUM(CASE WHEN l.status = 'ACTIVE' THEN p.amount_paid ELSE 0 END), 0) AS active_collected
+      FROM autofinance_payments p
+      JOIN autofinance_loans l ON p.loan_id = l.id;
     `);
 
     const dfGross = parseFloat(dfRes.rows[0]?.gross || 0);
@@ -245,14 +246,18 @@ export async function getCapitalBreakdown(client) {
     const dfDisbursed = parseFloat(dfRes.rows[0]?.disbursed || 0);
     const dfPayable = parseFloat(dfRes.rows[0]?.payable || dfGross);
     const dfCollected = parseFloat(dfCollRes.rows[0]?.collected || 0);
+    const dfFine = parseFloat(dfCollRes.rows[0]?.fine_collected || 0);
     const dfRemaining = Math.max(0, dfPayable - dfCollected);
     const dfCust = parseInt(dfRes.rows[0]?.customers || 0, 10);
 
     const autoDisbursed = parseFloat(autoRes.rows[0]?.disbursed || 0);
     const autoGross = parseFloat(autoRes.rows[0]?.contractual_gross || autoDisbursed);
     const autoInterest = parseFloat(autoRes.rows[0]?.contractual_interest || (autoGross - autoDisbursed));
+    const autoActiveGross = parseFloat(autoRes.rows[0]?.active_gross || 0);
     const autoCollected = parseFloat(autoCollRes.rows[0]?.collected || 0);
-    const autoRemaining = Math.max(0, autoGross - autoCollected);
+    const autoFine = parseFloat(autoCollRes.rows[0]?.fine_collected || 0);
+    const autoActiveCollected = parseFloat(autoCollRes.rows[0]?.active_collected || 0);
+    const autoRemaining = Math.max(0, autoActiveGross - autoActiveCollected);
     const autoCust = parseInt(autoRes.rows[0]?.customers || 0, 10);
 
     portfolioData = {
@@ -262,8 +267,8 @@ export async function getCapitalBreakdown(client) {
       collected: dfCollected + autoCollected,
       remaining: dfRemaining + autoRemaining,
       totalCustomers: dfCust + autoCust,
-      daily: { gross: dfGross, interest: dfInterest, disbursed: dfDisbursed, collected: dfCollected, remaining: dfRemaining, customers: dfCust },
-      auto: { gross: autoGross, interest: autoInterest, disbursed: autoDisbursed, collected: autoCollected, remaining: autoRemaining, customers: autoCust }
+      daily: { gross: dfGross, interest: dfInterest, disbursed: dfDisbursed, collected: dfCollected, fineCollected: dfFine, remaining: dfRemaining, customers: dfCust },
+      auto: { gross: autoGross, interest: autoInterest, disbursed: autoDisbursed, collected: autoCollected, fineCollected: autoFine, remaining: autoRemaining, customers: autoCust }
     };
   } catch (err) {
     console.error("Error in getCapitalBreakdown (portfolioData):", err);
@@ -319,15 +324,17 @@ export async function getCapitalBreakdown(client) {
 
   const grossCapital = parseFloat(ledgerRes.rows[0].gross_capital || 0);
 
-  // Exact Dynamic Kai Iruppu: Capital + Collections - (Disbursed + Expenses)
+  // Exact Dynamic Kai Iruppu: Capital + Collections + Fines - (Disbursed + Expenses)
   const totalCapital = capitalData.totalCapital;
   const totalCollections = portfolioData.collected;
   const totalDisbursed = portfolioData.disbursed;
   const totalExpenses = expensesData.totalExpenses;
+  const dfFine = parseFloat(portfolioData.daily?.fineCollected || 0);
+  const autoFine = parseFloat(portfolioData.auto?.fineCollected || 0);
 
-  const availableCapital = (totalCapital + totalCollections) - (totalDisbursed + totalExpenses);
-  const dailyKaiIruppu = (capitalData.dailyCapital + portfolioData.daily.collected) - (portfolioData.daily.disbursed + expensesData.dailyExpenses);
-  const autoKaiIruppu = (capitalData.autoCapital + portfolioData.auto.collected) - (portfolioData.auto.disbursed + expensesData.autoExpenses);
+  const dailyKaiIruppu = (capitalData.dailyCapital + portfolioData.daily.collected + dfFine) - (portfolioData.daily.disbursed + expensesData.dailyExpenses);
+  const autoKaiIruppu = (capitalData.autoCapital + portfolioData.auto.collected + autoFine) - (portfolioData.auto.disbursed + expensesData.autoExpenses);
+  const availableCapital = dailyKaiIruppu + autoKaiIruppu;
 
   return {
     grossCapital,

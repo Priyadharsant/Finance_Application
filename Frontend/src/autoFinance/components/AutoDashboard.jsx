@@ -52,12 +52,12 @@ export default function AutoDashboard({
           totalCapital: Number(overview.total_capital || 0),
           kaiIruppu: Number(overview.kai_iruppu || 0),
           expenses: Number(overview.expenses || 0),
-          totalFinanceGross: Number(dashExpectedReturn || overview.total_expected || 0),
+          totalFinanceGross: Number(isDashboardFiltered ? dashExpectedReturn : (overview.total_expected ?? dashExpectedReturn)),
           interest: Number(overview.total_profit || Math.max(0, dashExpectedReturn - dashDisbursed)),
-          amountGiven: Number(dashDisbursed || overview.total_disbursed || 0),
+          amountGiven: Number(isDashboardFiltered ? dashDisbursed : (overview.total_disbursed ?? dashDisbursed)),
           collectionAmount: Number(displayCashCollected || 0),
           fineCollected: Number(displayFineCollected || 0),
-          remaining: Number(dashRemaining || overview.remaining || 0),
+          remaining: Number(displayRemaining || 0),
         },
       });
     } catch (e) {
@@ -81,8 +81,10 @@ export default function AutoDashboard({
     ),
     0,
   );
-  // Total contractual remaining: Expected Gross minus Loan Repayments (matching overview.remaining)
   const dashRemaining = Math.max(0, dashExpectedReturn - dashLoanRepayments);
+  const displayRemaining = isDashboardFiltered
+    ? dashRemaining
+    : Number(overview.remaining ?? dashRemaining);
   const displayFineCollected = isDashboardFiltered
     ? dashFineCollected
     : Number(overview.total_fine_collected ?? dashFineCollected);
@@ -164,9 +166,9 @@ export default function AutoDashboard({
           title="Kai Iruppu (Cash in Hand)"
           value={money(overview.kai_iruppu || 0)}
           tone="autoMetric green"
-          detail="Liquid auto cash balance"
+          detail="Liquid auto cash (incl. fines)"
           definition="Liquid cash available for Auto Finance operations."
-          formula="Auto Capital + EMI Collections - Disbursements - Auto Expenses."
+          formula="Auto Capital + EMI Collections + Fine Collected - Disbursements - Auto Expenses."
           period="Current available cash position."
           source="Partner capital, payments, loans, and expenses."
         />
@@ -190,7 +192,7 @@ export default function AutoDashboard({
       <div className="metricGrid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
         <MetricTooltipCard
           title="Total Finance Given (Gross)"
-          value={money(dashExpectedReturn || overview.total_expected || 0)}
+          value={money(isDashboardFiltered ? dashExpectedReturn : (overview.total_expected ?? dashExpectedReturn))}
           tone="autoMetric"
           detail="Contractual total payable"
           definition="Total gross amount payable on auto vehicle loans (Principal + Interest)."
@@ -210,7 +212,7 @@ export default function AutoDashboard({
         />
         <MetricTooltipCard
           title="Amount Given"
-          value={money(dashDisbursed || overview.total_disbursed || 0)}
+          value={money(isDashboardFiltered ? dashDisbursed : (overview.total_disbursed ?? dashDisbursed))}
           tone="autoMetric"
           detail="Net vehicle loan principal"
           definition="Net principal amount disbursed for vehicle purchases or refinance."
@@ -222,7 +224,7 @@ export default function AutoDashboard({
           title="Collection Amount"
           value={money(displayCashCollected)}
           tone="autoMetric green"
-          detail={`${dashRecoveryRate}% EMI recovery`}
+          detail={`${isDashboardFiltered ? dashRecoveryRate : (overview.recovery_rate ?? dashRecoveryRate)}% EMI recovery`}
           definition="Total cash received from loan and EMI repayments on auto loans (excluding fines)."
           formula="Sum of loan EMI and principal/interest payments received."
           period="Lifetime to date."
@@ -240,7 +242,7 @@ export default function AutoDashboard({
         />
         <MetricTooltipCard
           title="Remaining"
-          value={money(dashRemaining || overview.remaining || 0)}
+          value={money(displayRemaining)}
           tone="autoMetric orange"
           detail="Principal & EMI dues pending"
           definition="Outstanding loan balance still receivable from vehicle borrowers."

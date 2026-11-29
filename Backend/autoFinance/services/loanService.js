@@ -565,6 +565,7 @@ export async function getAutoFinanceOverview() {
       (SELECT COALESCE(SUM(amount_paid + COALESCE(fine_amount, 0)), 0) FROM autofinance_payments) as total_collected,
       (SELECT COALESCE(SUM(fine_amount), 0) FROM autofinance_payments) as total_fine_collected,
       (SELECT COALESCE(SUM(amount_paid), 0) FROM autofinance_payments) as total_loan_repayments,
+      (SELECT COALESCE(SUM(p.amount_paid), 0) FROM autofinance_payments p JOIN autofinance_loans l ON p.loan_id = l.id WHERE l.status = 'ACTIVE') as total_loan_repayments_active,
       (SELECT COUNT(*) FROM autofinance_vehicles) as total_vehicles,
       (SELECT COUNT(*) FROM autofinance_vehicles WHERE vehicle_type = 'TWO_WHEELER') as two_wheeler_count,
       (SELECT COUNT(*) FROM autofinance_vehicles WHERE vehicle_type = 'CAR') as car_count,
@@ -575,36 +576,36 @@ export async function getAutoFinanceOverview() {
   const res = await pool.query(query);
   const row = res.rows[0] || {};
 
-  // 2. Schedule totals for active loans (including PENDING and PARTIAL)
+  // 2. Schedule totals: all-time portfolio for expected/profit, ACTIVE-only for remaining/due/overdue
   const schedQuery = `
     SELECT 
       COALESCE(SUM(s.total_emi), 0) as total_expected_emi,
       COALESCE(SUM(s.interest_component), 0) as total_expected_interest,
-      COUNT(CASE WHEN s.status IN ('PENDING', 'PARTIAL') THEN 1 END) as pending_installments,
-      COUNT(CASE WHEN s.status = 'PAID' THEN 1 END) as paid_installments,
+      COALESCE(SUM(CASE WHEN l.status = 'ACTIVE' THEN s.total_emi ELSE 0 END), 0) as total_expected_emi_active,
+      COUNT(CASE WHEN l.status = 'ACTIVE' AND s.status IN ('PENDING', 'PARTIAL') THEN 1 END) as pending_installments,
+      COUNT(CASE WHEN l.status = 'ACTIVE' AND s.status = 'PAID' THEN 1 END) as paid_installments,
       
       -- TODAY DUE (Remaining balance on pending/partial due today)
       COALESCE(SUM(
         CASE 
-          WHEN s.due_date = CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') 
+          WHEN l.status = 'ACTIVE' AND s.due_date = CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') 
           THEN GREATEST(0, s.total_emi - COALESCE(s.collected_amount, 0)) 
           ELSE 0 
         END
       ), 0) as today_due_amount,
-      COUNT(CASE WHEN s.due_date = CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') THEN 1 END) as today_due_count,
+      COUNT(CASE WHEN l.status = 'ACTIVE' AND s.due_date = CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') THEN 1 END) as today_due_count,
       
       -- OUTSTANDING OVERDUE (Remaining balance on pending/partial due on or before today)
       COALESCE(SUM(
         CASE 
-          WHEN s.due_date <= CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') 
+          WHEN l.status = 'ACTIVE' AND s.due_date <= CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') 
           THEN GREATEST(0, s.total_emi - COALESCE(s.collected_amount, 0)) 
           ELSE 0 
         END
       ), 0) as overdue_amount,
-      COUNT(CASE WHEN s.due_date <= CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') THEN 1 END) as overdue_count
+      COUNT(CASE WHEN l.status = 'ACTIVE' AND s.due_date <= CURRENT_DATE AND s.status IN ('PENDING', 'PARTIAL') THEN 1 END) as overdue_count
     FROM autofinance_emi_schedules s
-    JOIN autofinance_loans l ON s.loan_id = l.id
-    WHERE l.status = 'ACTIVE';
+    JOIN autofinance_loans l ON s.loan_id = l.id;
   `;
   const schedRes = await pool.query(schedQuery);
   const schedRow = schedRes.rows[0] || {};
@@ -612,9 +613,11 @@ export async function getAutoFinanceOverview() {
   const totalDisbursed = parseFloat(row.total_disbursed || 0);
   const totalCollected = parseFloat(row.total_collected || 0);
   const totalLoanRepayments = parseFloat(row.total_loan_repayments || 0);
+  const totalLoanRepaymentsActive = parseFloat(row.total_loan_repayments_active || 0);
   const totalExpected = parseFloat(schedRow.total_expected_emi || (totalDisbursed * 1.2));
+  const totalExpectedActive = parseFloat(schedRow.total_expected_emi_active || 0);
   const totalProfit = parseFloat(schedRow.total_expected_interest || (totalExpected - totalDisbursed));
-  const remaining = Math.max(0, totalExpected - totalLoanRepayments);
+  const remaining = Math.max(0, totalExpectedActive - totalLoanRepaymentsActive);
   const recoveryRate = totalExpected > 0 ? ((totalLoanRepayments / totalExpected) * 100).toFixed(1) : '0.0';
 
   // Capital & Expenses dedicated for Auto Finance

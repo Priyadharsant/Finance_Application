@@ -248,8 +248,8 @@ export default function LedgerOverview({
               </span>
             </div>
           }
-          definition="Actual liquid cash available right now: Capital + Collections − (Disbursed + Expenses)."
-          formula="Total Capital + Total Collections − (Total Disbursed + Total Expenses)."
+          definition="Actual liquid cash available right now: Capital + Collections + Fines − (Disbursed + Expenses)."
+          formula="Total Capital + Total Collections + Fine Collected − (Total Disbursed + Total Expenses)."
           period="Current available cash position."
           source="partner_capital_transactions, payments, accounts, and expenses."
         />
